@@ -1,0 +1,20 @@
+{
+  "name": "OpenNeuroScores — 42-Score Neurosurgery & Neuro-Critical Care Suite",
+  "short_name": "OpenNeuroScores",
+  "description": "Zero-build, zero-PHI, offline-first browser PWA uniting 42 neurosurgical, neuro-ICU, cerebrovascular, neuro-IR, neuro-oncology, skull-base, spine, pediatric, and epilepsy/pain clinical calculators with active de-identified admission bundle exports.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070d18",
+  "theme_color": "#070d18",
+  "categories": ["medical", "education", "utilities"],
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
