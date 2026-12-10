@@ -488,10 +488,10 @@ export const SCORES_CATALOG = Object.freeze([
         options: [
           { value: '6', label: '6 — Obeys commands (0 pts)' },
           { value: '5', label: '5 — Localizes pain (0 pts)' },
-          { value: '4', label: '4 — Flexion withdrawal (+1 pt)' },
-          { value: '3', label: '3 — Abnormal flexion / decorticate (+2 pts)' },
-          { value: '2', label: '2 — Extension / decerebrate (+3 pts)' },
-          { value: '1', label: '1 — None / flaccid (+4 pts)' }
+          { value: '4', label: '4 — Flexion withdrawal (+2 pts)' },
+          { value: '3', label: '3 — Abnormal flexion / decorticate (+4 pts)' },
+          { value: '2', label: '2 — Extension / decerebrate (+6 pts)' },
+          { value: '1', label: '1 — None / flaccid (+6 pts)' }
         ]
       },
       {
@@ -501,8 +501,8 @@ export const SCORES_CATALOG = Object.freeze([
         defaultValue: '0',
         options: [
           { value: '0', label: 'Both reactive (0 pts)' },
-          { value: '1', label: 'One reactive, one fixed (+1 pt)' },
-          { value: '2', label: 'Both unreactive (+2 pts)' }
+          { value: '1', label: 'One reactive, one fixed (+2 pts)' },
+          { value: '2', label: 'Both unreactive (+4 pts)' }
         ]
       }
     ]
@@ -1445,8 +1445,8 @@ export const SCORES_CATALOG = Object.freeze([
         type: 'select',
         defaultValue: '90-100',
         options: [
-          { value: '90-100', label: 'KPS 90–100 (+1.0 pt)' },
-          { value: '70-80', label: 'KPS 70–80 (+0.5 pt)' },
+          { value: '90-100', label: 'KPS 90–100 (histology-weighted)' },
+          { value: '70-80', label: 'KPS 70–80 (histology-weighted)' },
           { value: '<=60', label: 'KPS <= 60 (0.0 pts)' }
         ]
       },
@@ -1454,9 +1454,10 @@ export const SCORES_CATALOG = Object.freeze([
         id: 'ageBand',
         label: 'Patient Age',
         type: 'select',
-        defaultValue: '<70',
+        defaultValue: '<60',
         options: [
-          { value: '<70', label: '< 70 years (+0.5 pt)' },
+          { value: '<60', label: '< 60 years (favorable across all histologies)' },
+          { value: '60-69', label: '60–69 years (<70 favorable for Lung/Melanoma)' },
           { value: '>=70', label: '>= 70 years (0.0 pts)' }
         ]
       },
@@ -1470,21 +1471,22 @@ export const SCORES_CATALOG = Object.freeze([
         id: 'bmCount',
         label: 'Number of Brain Metastases',
         type: 'select',
-        defaultValue: '1-4',
+        defaultValue: '1',
         options: [
-          { value: '1-4', label: '1–4 brain metastases (+0.5 pt)' },
-          { value: '>4', label: '> 4 brain metastases (0.0 pts)' }
+          { value: '1', label: '1 solitary brain metastasis' },
+          { value: '2-4', label: '2–4 brain metastases' },
+          { value: '>4', label: '> 4 brain metastases' }
         ]
       },
       {
         id: 'molecularProfile',
-        label: 'Actionable Molecular / Subtype Profile',
+        label: 'Actionable Molecular / Subtype / Lab Profile',
         type: 'select',
         defaultValue: 'favorable',
         options: [
-          { value: 'favorable', label: 'Favorable (EGFR/ALK+, Luminal B/HER2+, or BRAF+ / favorable)' },
-          { value: 'intermediate', label: 'Intermediate (Luminal A / wild-type targeted-eligible)' },
-          { value: 'unfavorable', label: 'Unfavorable (EGFR/ALK/BRAF-neg, Basal/Triple-Negative)' }
+          { value: 'favorable', label: 'Favorable (EGFR/ALK+ & PD-L1, Luminal B HER2+/HR+, BRAF+, or RCC Hgb >12.5)' },
+          { value: 'intermediate', label: 'Intermediate (EGFR/ALK+ or PD-L1+, HER2-Enriched / Luminal A)' },
+          { value: 'unfavorable', label: 'Unfavorable (EGFR/ALK/BRAF-neg, Basal/Triple-Negative, or RCC Hgb <=12.5)' }
         ]
       }
     ]
@@ -2244,10 +2246,30 @@ export const SCORES_CATALOG = Object.freeze([
     shortName: 'Rotterdam pCMS',
     domainId: 'pediatric',
     keywords: 'rotterdam pcms cerebellar mutism syndrome posterior fossa tumor medulloblastoma pediatric',
-    summary: 'Preoperative MRI risk score (0–120) predicting postoperative cerebellar mutism syndrome in pediatric posterior fossa tumors.',
+    summary: 'Preoperative MRI risk score (0–145) predicting postoperative cerebellar mutism syndrome in pediatric posterior fossa tumors.',
     reference: 'Dhaenens BAE, van Veelen MLC, Catsman-Berrevoets CE, Childs Nerv Syst 2020 (PMID 32072230)',
     pmid: '32072230',
     inputs: [
+      {
+        id: 'histology',
+        label: 'Presumed / Confirmed Tumor Histology',
+        type: 'select',
+        defaultValue: '0',
+        options: [
+          { value: '0', label: '0 pts — Non-medulloblastoma (pilocytic astrocytoma, ependymoma, etc.)' },
+          { value: '15', label: '15 pts — Medulloblastoma' }
+        ]
+      },
+      {
+        id: 'location',
+        label: 'Tumor Location in Posterior Fossa',
+        type: 'select',
+        defaultValue: '10',
+        options: [
+          { value: '0', label: '0 pts — Cerebellar hemisphere / lateral' },
+          { value: '10', label: '10 pts — Midline / 4th ventricle' }
+        ]
+      },
       {
         id: 'brainstemInvasion',
         label: 'Brainstem Invasion on Pre-Op MRI',

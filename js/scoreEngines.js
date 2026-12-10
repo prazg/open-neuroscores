@@ -7,6 +7,7 @@
 import { getDefaultInputs, getScoreById } from './scoresCatalog.js';
 
 function num(val, fallback = 0) {
+  if (val === '' || val === null || val === undefined) return fallback;
   const n = Number(val);
   return Number.isFinite(n) ? n : fallback;
 }
@@ -179,23 +180,28 @@ const SCORE_ENGINE_MAP = {
     const motor = clamp(intVal(inp.gcsMotor, 5), 1, 6);
     const pupils = clamp(intVal(inp.pupilsUnreactive, 0), 0, 2);
 
-    const agePts = age >= 60 ? 2 : age >= 40 ? 1 : 0;
-    const motorMap = { 6: 0, 5: 0, 4: 1, 3: 2, 2: 3, 1: 4 };
+    // Steyerberg 2008 PLoS Med (Table 4) IMPACT Core integer chart (0–15 point scale):
+    // Age: <30: 0, 30–39: 1, 40–49: 2, 50–59: 3, 60–69: 4, >=70: 5
+    const agePts = age >= 70 ? 5 : age >= 60 ? 4 : age >= 50 ? 3 : age >= 40 ? 2 : age >= 30 ? 1 : 0;
+    // Motor: 5–6: 0, 4: 2, 3: 4, 1–2: 6
+    const motorMap = { 6: 0, 5: 0, 4: 2, 3: 4, 2: 6, 1: 6 };
     const motorPts = motorMap[motor] ?? 0;
-    const sumScore = agePts + motorPts + pupils;
+    // Pupils: both reactive: 0, one reactive: 2, neither reactive: 4
+    const pupilPts = pupils === 2 ? 4 : pupils === 1 ? 2 : 0;
+    const sumScore = clamp(agePts + motorPts + pupilPts, 0, 15);
 
     const lpMort = -2.55 + 0.275 * sumScore;
     const lpUnfav = -1.62 + 0.299 * sumScore;
     const pMort = Math.round((100 / (1 + Math.exp(-lpMort))) * 10) / 10;
     const pUnfav = Math.round((100 / (1 + Math.exp(-lpUnfav))) * 10) / 10;
 
-    const severity = pMort >= 35 || sumScore >= 5 ? 'danger' : pMort >= 18 || sumScore >= 3 ? 'warn' : 'ok';
+    const severity = pMort >= 35 || sumScore >= 9 ? 'danger' : pMort >= 18 || sumScore >= 5 ? 'warn' : 'ok';
     return {
-      total: `Sum ${sumScore} / 8`,
+      total: `Sum ${sumScore} / 15`,
       gradeLabel: `6-Mo Mortality ${pMort}% · Unfavorable ${pUnfav}%`,
       severity,
-      mortalityOrOutcome: `Predicted 6-mo mortality: ${pMort}% | Unfavorable GOS (1–3): ${pUnfav}%`,
-      actionSummary: 'Population-level benchmark (Steyerberg IMPACT Core, GCS <= 12); never use in isolation to withhold acute care.'
+      mortalityOrOutcome: `Predicted 6-mo mortality: ${pMort}% | Unfavorable GOS (1–3): ${pUnfav}% (Age +${agePts}, Motor +${motorPts}, Pupils +${pupilPts})`,
+      actionSummary: 'Population-level benchmark (Steyerberg IMPACT Core 0–15 scale, GCS <= 12); never use in isolation to withhold acute care.'
     };
   },
 
@@ -320,14 +326,18 @@ const SCORE_ENGINE_MAP = {
     else if (load === 'none' && ivh) modFisher = 2;
 
     const vasospasmRates = { 0: '0%', 1: '24%', 2: '33%', 3: '33%', 4: '40%' };
-    const sev = modFisher >= 3 ? 'danger' : modFisher >= 1 ? 'warn' : 'ok';
+    const pureIchCaveat = load === 'none' && ich && !ivh;
+    const sev = modFisher >= 3 ? 'danger' : modFisher >= 1 || pureIchCaveat ? 'warn' : 'ok';
     return {
       total: `mFisher ${modFisher} (Orig ${origFisher})`,
       gradeLabel: `Modified Fisher ${modFisher} · Original Fisher ${origFisher}`,
       severity: sev,
-      mortalityOrOutcome: `Symptomatic vasospasm risk (Frontera 2006): ${vasospasmRates[modFisher]}`,
-      actionSummary:
-        modFisher >= 3
+      mortalityOrOutcome: pureIchCaveat
+        ? 'mFisher 0 applies only to cisternal/IVH SAH vasospasm risk; isolated parenchymal ICH (Orig Fisher 4) requires ICH Score triage'
+        : `Symptomatic vasospasm risk (Frontera 2006): ${vasospasmRates[modFisher]}`,
+      actionSummary: pureIchCaveat
+        ? 'Isolated parenchymal ICH without SAH/IVH: score with ICH Score & evaluate mass effect rather than relying on mFisher 0.'
+        : modFisher >= 3
           ? 'High DCI/vasospasm vigilance (Days 3–14): daily TCDs, strict euvolemia, nimodipine, low threshold for CTA/DSA angioplasty.'
           : 'Routine nimodipine 60 mg q4h and daily clinical/TCD vasospasm surveillance.'
     };
@@ -419,7 +429,7 @@ const SCORE_ENGINE_MAP = {
   'sm-lawton-young': (inp) => {
     const sm = clamp(intVal(inp.sizeBand, 1) + intVal(inp.eloquence, 0) + intVal(inp.deepVenous, 0), 1, 5);
     const ly = clamp(intVal(inp.ageBand, 2) + intVal(inp.unruptured, 0) + intVal(inp.diffuseNidus, 0), 1, 5);
-    const combined = clamp(sm + ly, 1, 10);
+    const combined = clamp(sm + ly, 2, 10);
     const sev = combined > 7 ? 'danger' : combined === 7 ? 'warn' : 'ok';
     const smRoman = ['I', 'II', 'III', 'IV', 'V'][sm - 1];
     return {
@@ -703,39 +713,81 @@ const SCORE_ENGINE_MAP = {
   'ds-gpa': (inp) => {
     const primary = String(inp.primaryType || 'nsclc-adeno');
     const kps = String(inp.kpsBand || '90-100');
-    const age = String(inp.ageBand || '<70');
+    const age = String(inp.ageBand || '<60');
     const ecm = Boolean(inp.ecmPresent);
-    const bm = String(inp.bmCount || '1-4');
+    const bm = String(inp.bmCount || '1');
     const mol = String(inp.molecularProfile || 'favorable');
 
+    const ageLt60 = age === '<60';
+    const ageLt70 = age === '<60' || age === '60-69' || age === '<70';
+    const bmOne = bm === '1';
+    const bmUpTo4 = bm === '1' || bm === '2-4' || bm === '1-4';
+
+    // Sperduto 2020 JCO (PMID 32931399) histology-specific scoring aligned with OpenNeuroOnc
     let score = 0;
-    score += kps === '90-100' ? 1.0 : kps === '70-80' ? 0.5 : 0.0;
-    score += age === '<70' ? 0.5 : 0.0;
-    score += ecm ? 0.0 : 1.0;
-    score += bm === '1-4' ? 0.5 : 0.0;
-    score += mol === 'favorable' ? 1.0 : mol === 'intermediate' ? 0.5 : 0.0;
+    let osTable = { hi: '~24–36 mo', good: '~15–22 mo', mid: '~8–14 mo', lo: '~3–6 mo' };
+
+    if (primary === 'nsclc-adeno') {
+      score += ageLt70 ? 0.5 : 0.0;
+      score += kps === '90-100' ? 1.0 : kps === '70-80' ? 0.5 : 0.0;
+      score += ecm ? 0.0 : 0.5;
+      score += bmUpTo4 ? 0.5 : 0.0;
+      score += mol === 'favorable' ? 1.5 : mol === 'intermediate' ? 1.0 : 0.0;
+      osTable = { hi: '~46–47 mo', good: '~26–30 mo', mid: '~13–15 mo', lo: '~6–7 mo' };
+    } else if (primary === 'nsclc-nonadeno') {
+      score += ageLt70 ? 0.5 : 0.0;
+      score += kps === '90-100' ? 2.0 : kps === '70-80' ? 1.0 : 0.0;
+      score += ecm ? 0.0 : 1.0;
+      score += bmUpTo4 ? 0.5 : 0.0;
+      osTable = { hi: '~18–20 mo', good: '~12–16 mo', mid: '~8–10 mo', lo: '~2–5 mo' };
+    } else if (primary === 'breast') {
+      score += ageLt60 ? 0.5 : 0.0;
+      score += kps === '90-100' ? 1.0 : kps === '70-80' ? 0.5 : 0.0;
+      score += ecm ? 0.0 : 0.5;
+      score += bmOne ? 0.5 : 0.0;
+      score += mol === 'favorable' ? 1.5 : mol === 'intermediate' ? 1.0 : 0.0;
+      osTable = { hi: '~34–36 mo', good: '~23–25 mo', mid: '~13–16 mo', lo: '~5–6 mo' };
+    } else if (primary === 'melanoma') {
+      score += ageLt70 ? 0.5 : 0.0;
+      score += kps === '90-100' ? 1.0 : kps === '70-80' ? 0.5 : 0.0;
+      score += ecm ? 0.0 : 1.0;
+      score += bmOne ? 1.0 : bmUpTo4 ? 0.5 : 0.0;
+      score += mol === 'favorable' || mol === 'intermediate' ? 0.5 : 0.0;
+      osTable = { hi: '~34 mo', good: '~16–18 mo', mid: '~8–11 mo', lo: '~5 mo' };
+    } else if (primary === 'rcc') {
+      score += kps === '90-100' ? 2.0 : kps === '70-80' ? 1.0 : 0.0;
+      score += ecm ? 0.0 : 0.5;
+      score += bmUpTo4 ? 1.0 : 0.0;
+      score += mol === 'favorable' || mol === 'intermediate' ? 0.5 : 0.0;
+      osTable = { hi: '~33 mo', good: '~17–20 mo', mid: '~10–12 mo', lo: '~4–5 mo' };
+    } else {
+      // GI-GPA
+      score += ageLt60 ? 0.5 : 0.0;
+      score += kps === '90-100' ? 2.0 : kps === '70-80' ? 1.0 : 0.0;
+      score += ecm ? 0.0 : 1.0;
+      score += bmOne ? 0.5 : 0.0;
+      osTable = { hi: '~17 mo', good: '~11–13 mo', mid: '~7–9 mo', lo: '~3–4 mo' };
+    }
+
     score = clamp(Math.round(score * 2) / 2, 0, 4);
 
-    let os = '~6–10 mo';
-    let sev = 'warn';
+    let os = osTable.lo;
+    let sev = 'danger';
     if (score >= 3.5) {
-      os = primary === 'nsclc-adeno' || primary === 'breast' ? '~30–47 mo' : '~24–36 mo';
+      os = osTable.hi;
       sev = 'ok';
     } else if (score >= 2.5) {
-      os = '~17–25 mo';
+      os = osTable.good;
       sev = 'ok';
     } else if (score >= 1.5) {
-      os = '~10–15 mo';
+      os = osTable.mid;
       sev = 'warn';
-    } else {
-      os = '~3–7 mo';
-      sev = 'danger';
     }
     return {
       total: `${score.toFixed(1)} / 4.0`,
       gradeLabel: `${primary.toUpperCase()} Molecular DS-GPA ${score.toFixed(1)}`,
       severity: sev,
-      mortalityOrOutcome: `Estimated median survival: ${os} (Sperduto 2020)`,
+      mortalityOrOutcome: `Estimated median survival (${primary}): ${os} (Sperduto 2020)`,
       actionSummary:
         score >= 2.5
           ? 'Strong candidate for focal SRS / surgical resection + CNS-penetrant targeted therapy & systemic trial inclusion (Eligibility Quotient).'
@@ -880,12 +932,11 @@ const SCORE_ENGINE_MAP = {
     const sds = clamp(num(inp.sdsPct, 85), 0, 100);
 
     let cls = 'V';
-    if (!noResp) {
+    if (!noResp && !(pta > 100 && sds === 0)) {
       if (pta <= 30 && sds >= 70) cls = 'I';
       else if (pta <= 50 && sds >= 50) cls = 'II';
       else if (pta <= 90 && sds >= 5) cls = 'III';
-      else if (sds >= 1 || pta > 90) cls = 'IV';
-      else cls = 'V';
+      else cls = 'IV';
     }
     const serviceable = cls === 'I' || cls === 'II';
     const sev = serviceable ? 'ok' : cls === 'III' ? 'warn' : 'danger';
@@ -1187,20 +1238,22 @@ const SCORE_ENGINE_MAP = {
 
   'rotterdam-pcms': (inp) => {
     const score = clamp(
-      intVal(inp.brainstemInvasion, 0) +
+      intVal(inp.histology, 0) +
+        intVal(inp.location, 0) +
+        intVal(inp.brainstemInvasion, 0) +
         intVal(inp.mcpInvolvement, 0) +
         intVal(inp.scpInvasion, 0) +
         intVal(inp.sagittalDistGe058, 0),
       0,
-      120
+      145
     );
     const sev = score >= 100 ? 'danger' : score >= 50 ? 'warn' : 'ok';
-    const tier = score >= 100 ? 'High Risk (>= 100 pts)' : score >= 50 ? 'Intermediate Risk (50–99 pts)' : 'Low Risk (0–49 pts)';
+    const tier = score >= 100 ? 'High Risk (100–145 pts)' : score >= 50 ? 'Intermediate Risk (50–99 pts)' : 'Low Risk (0–49 pts)';
     return {
-      total: `${score} / 120`,
+      total: `${score} / 145`,
       gradeLabel: `Rotterdam pCMS ${tier}`,
       severity: sev,
-      mortalityOrOutcome: `Dhaenens 2020 MRI prediction accuracy 87% (sens 97%, spec 84%)`,
+      mortalityOrOutcome: `Dhaenens 2020 MRI prediction accuracy 87% (sens 97%, spec 84%; aligned with OpenPediNeuro 0–145 scale)`,
       actionSummary:
         score >= 50
           ? 'Preoperatively counsel parents on pCMS risk; plan telovelar approach minimizing dentate/SCP retraction and engage early SLT/rehab.'
@@ -1283,6 +1336,18 @@ export function computeScore(scoreId, rawInputs = {}) {
   const scoreDef = getScoreById(scoreId);
   const defaults = getDefaultInputs(scoreDef);
   const merged = { ...defaults, ...(rawInputs || {}) };
+  if (scoreDef && Array.isArray(scoreDef.inputs)) {
+    for (const inp of scoreDef.inputs) {
+      if (inp.type === 'number') {
+        const v = merged[inp.id];
+        if (v === '' || v === null || v === undefined || !Number.isFinite(Number(v))) {
+          merged[inp.id] = defaults[inp.id];
+        } else {
+          merged[inp.id] = Number(v);
+        }
+      }
+    }
+  }
   const engineFn = SCORE_ENGINE_MAP[scoreId];
   if (!engineFn) {
     throw new Error(`Unknown score engine requested: ${scoreId}`);

@@ -706,7 +706,15 @@ function initApp() {
     if (e.target.type === 'checkbox') {
       state.activeInputs[key] = e.target.checked;
     } else if (e.target.type === 'number') {
-      state.activeInputs[key] = parseFloat(e.target.value);
+      const rawStr = e.target.value.trim();
+      if (rawStr === '') {
+        delete state.activeInputs[key];
+      } else {
+        const parsed = parseFloat(rawStr);
+        if (Number.isFinite(parsed)) {
+          state.activeInputs[key] = parsed;
+        }
+      }
     } else {
       state.activeInputs[key] = e.target.value;
     }

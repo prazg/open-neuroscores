@@ -864,6 +864,47 @@ def main() -> int:
         f"Unrelated PMIDs detected: {found_forbidden}",
     )
 
+    # Phase-1 Clinical Safety & Boundary Regression Guards
+    check(
+        "Sum ${sumScore} / 15" in engine_src
+        and "Sum ${sumScore} / 8" not in engine_src
+        and "age >= 70 ? 5" in engine_src
+        and "pupils === 2 ? 4 : pupils === 1 ? 2 : 0" in engine_src,
+        "IMPACT Core uses Steyerberg 0-15 point scale (Age 0-5, Motor 0-6, Pupils 0/2/4)",
+        "IMPACT Core scale mismatch (must be 0-15 matching Steyerberg slopes)",
+    )
+    check(
+        "primary === 'nsclc-adeno'" in engine_src
+        and "primary === 'breast'" in engine_src
+        and "primary === 'melanoma'" in engine_src
+        and "primary === 'rcc'" in engine_src,
+        "Molecular DS-GPA implements histology-specific Sperduto 2020 point weights",
+        "DS-GPA is missing histology-specific scoring branches",
+    )
+    check(
+        "intVal(inp.histology, 0)" in engine_src
+        and "intVal(inp.location, 0)" in engine_src
+        and "${score} / 145" in engine_src
+        and "id: 'histology'" in catalog_src
+        and "id: 'location'" in catalog_src,
+        "Rotterdam pCMS implements full 6-predictor 0-145 scale aligned with OpenPediNeuro",
+        "Rotterdam pCMS missing histology/location predictors or 0-145 scale",
+    )
+    check(
+        "!(pta > 100 && sds === 0)" in engine_src
+        and "sds >= 1 || pta > 90" not in engine_src,
+        "Gardner-Robertson Class IV vs Class V boundary logic verified",
+        "Gardner-Robertson Class IV/V logic regression detected",
+    )
+    check(
+        "Number.isFinite(parsed)" in app_src
+        and "!Number.isFinite(Number(v))" in engine_src
+        and "pureIchCaveat" in engine_src
+        and "clamp(sm + ly, 2, 10)" in engine_src,
+        "Zero-NaN numeric input guard, Fisher pure-ICH caveat & SM+LY (2-10) bounds verified",
+        "Missing NaN guard, Fisher caveat, or SMLY lower-bound clamp",
+    )
+
     print("\n" + "=" * 78)
     if failures:
         print(f"VERIFICATION FAILED: {len(failures)} check(s) failed, {passed} passed.")
