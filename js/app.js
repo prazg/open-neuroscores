@@ -17,7 +17,10 @@ import {
   ON_CALL_BUNDLE_PRESETS,
   buildBundleEntry,
   buildPresetBundle,
+  decodeHandoverPayload,
+  encodeHandoverPayload,
   formatBundleCsv,
+  formatBundleFhirR4,
   formatBundleJson,
   formatBundleMarkdown,
   formatBundlePlainText,
@@ -578,8 +581,51 @@ function printAdmissionBundle() {
   window.print();
 }
 
+function applyUrlDeepLinkAndHandover() {
+  let deepLinked = false;
+  try {
+    const hash = window.location.hash || '';
+    if (hash.startsWith('#handover=')) {
+      const payload = decodeHandoverPayload(hash.slice('#handover='.length));
+      if (payload) {
+        state.caseId = payload.caseId;
+        const caseInput = document.getElementById('case-id-input');
+        if (caseInput) caseInput.value = state.caseId;
+        state.activePresetName = payload.activePresetName || 'Shared Handover Bundle';
+        const restored = [];
+        for (const pair of payload.entries) {
+          if (Array.isArray(pair) && getScoreById(pair[0])) {
+            const entry = buildBundleEntry(pair[0], pair[1] || {});
+            if (entry) restored.push(entry);
+          }
+        }
+        if (restored.length) {
+          state.bundleEntries = restored;
+          saveBundle();
+        }
+        if (payload.activeScoreId && getScoreById(payload.activeScoreId)) {
+          state.activeScoreId = payload.activeScoreId;
+          state.activeInputs = getDefaultInputs(getScoreById(payload.activeScoreId));
+          deepLinked = true;
+        }
+      }
+    }
+    const params = new URLSearchParams(window.location.search);
+    const reqScore = params.get('score');
+    if (reqScore && getScoreById(reqScore)) {
+      state.activeScoreId = reqScore;
+      state.activeInputs = getDefaultInputs(getScoreById(reqScore));
+      deepLinked = true;
+    }
+  } catch {
+    // Ignore malformed URL parameters
+  }
+  return deepLinked;
+}
+
 function initApp() {
   loadPersistedState();
+  const deepLinked = applyUrlDeepLinkAndHandover();
   applyTheme(state.theme);
   renderPresetsGrid();
   renderDomainFilterPills();
@@ -587,6 +633,12 @@ function initApp() {
   renderCalculatorWorkbench();
   renderBundlePanel();
   renderReferencesGrid();
+  if (deepLinked) {
+    const wb = document.getElementById('calculator-panel');
+    if (wb && typeof wb.scrollIntoView === 'function') {
+      wb.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    }
+  }
 
   // Theme Toggle
   document.getElementById('theme-toggle')?.addEventListener('click', () => {
@@ -786,6 +838,37 @@ function initApp() {
     downloadFile(payload.text, payload.filename, payload.mime);
     const status = document.getElementById('copy-status');
     if (status) status.textContent = `✓ Downloaded ${payload.filename}`;
+  });
+
+  document.getElementById('download-fhir-btn')?.addEventListener('click', () => {
+    const safeId = state.caseId.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+    const fhirJson = formatBundleFhirR4(state.caseId, state.bundleEntries, state.activePresetName);
+    downloadFile(fhirJson, `${safeId}-fhir-r4-bundle.json`, 'application/fhir+json');
+    const status = document.getElementById('copy-status');
+    if (status) status.textContent = `✓ Exported HL7 FHIR R4 Bundle (${state.bundleEntries.length} Observation(s))`;
+  });
+
+  document.getElementById('share-handover-btn')?.addEventListener('click', async () => {
+    const token = encodeHandoverPayload({
+      caseId: state.caseId,
+      activeScoreId: state.activeScoreId,
+      activePresetName: state.activePresetName,
+      entries: state.bundleEntries
+    });
+    const baseUrl = `${window.location.origin}${window.location.pathname}`;
+    const shareUrl = `${baseUrl}#handover=${token}`;
+    try {
+      window.history.replaceState(null, '', `#handover=${token}`);
+    } catch {
+      // Ignore history restrictions in sandboxed previews
+    }
+    const ok = await copyToClipboard(shareUrl);
+    const status = document.getElementById('copy-status');
+    if (status) {
+      status.textContent = ok
+        ? '✓ Copied zero-PHI offline handover link to clipboard'
+        : '✓ Handover URL updated in browser address bar';
+    }
   });
 
   // Offline PWA Service Worker Registration

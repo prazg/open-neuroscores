@@ -275,3 +275,129 @@ export function formatPrintableBundleHtml(caseId, entries = [], activePresetName
     </div>
   `;
 }
+
+/**
+ * Exports active de-identified score bundle as an HL7 FHIR R4 Bundle (type: collection)
+ * containing one Observation resource per pinned clinical score (Zero-PHI).
+ */
+export function formatBundleFhirR4(caseId, entries = [], activePresetName = '') {
+  const safeCase = String(caseId || 'DEIDENTIFIED-CASE').trim();
+  const timestamp = new Date().toISOString();
+  const severityCodeMap = {
+    ok: { code: 'N', display: 'Normal / Low Risk' },
+    warn: { code: 'A', display: 'Abnormal / Intermediate Risk' },
+    danger: { code: 'HH', display: 'Critical / High Risk' }
+  };
+
+  const bundle = {
+    resourceType: 'Bundle',
+    id: `open-neuroscores-${safeCase.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`,
+    type: 'collection',
+    timestamp,
+    meta: {
+      tag: [
+        { system: 'https://prazg.github.io/open-neuroscores/', code: 'non-samd', display: 'Non-SaMD Educational & Reference Output' },
+        { system: 'https://prazg.github.io/open-neuroscores/', code: 'zero-phi', display: 'De-Identified Zero-PHI Case Bundle' }
+      ]
+    },
+    entry: entries.map((e, idx) => {
+      const interp = severityCodeMap[e.severity] || severityCodeMap.warn;
+      return {
+        fullUrl: `urn:uuid:open-neuroscores-obs-${idx + 1}`,
+        resource: {
+          resourceType: 'Observation',
+          id: `obs-${idx + 1}-${e.scoreId}`,
+          status: 'final',
+          category: [
+            {
+              coding: [
+                {
+                  system: 'http://terminology.hl7.org/CodeSystem/observation-category',
+                  code: 'survey',
+                  display: 'Clinical Neurosurgical Score'
+                }
+              ]
+            }
+          ],
+          code: {
+            coding: [
+              {
+                system: 'https://prazg.github.io/open-neuroscores/scores',
+                code: e.scoreId,
+                display: e.scoreName
+              }
+            ],
+            text: `${e.scoreName} (${e.domainName})`
+          },
+          subject: { display: safeCase },
+          effectiveDateTime: timestamp,
+          valueString: `${e.total} — ${e.gradeLabel}`,
+          interpretation: [
+            {
+              coding: [
+                {
+                  system: 'http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation',
+                  code: interp.code,
+                  display: interp.display
+                }
+              ]
+            }
+          ],
+          note: [
+            { text: `Inputs: ${e.inputsSummary || 'Default'}` },
+            { text: `Outcome Benchmark: ${e.mortalityOrOutcome}` },
+            { text: `Action Summary: ${e.actionSummary}` },
+            ...(activePresetName ? [{ text: `Bundle Protocol: ${activePresetName}` }] : []),
+            ...(e.pmid ? [{ text: `Evidence: https://pubmed.ncbi.nlm.nih.gov/${e.pmid}/` }] : [])
+          ]
+        }
+      };
+    })
+  };
+  return JSON.stringify(bundle, null, 2);
+}
+
+/**
+ * Encodes a compact, zero-PHI de-identified handover state into URL-safe Base64 for #handover=<token>.
+ */
+export function encodeHandoverPayload({ caseId = 'NEURO-CALL-01', activeScoreId = '', activePresetName = '', entries = [] } = {}) {
+  const compact = {
+    v: 1,
+    c: String(caseId || 'NEURO-CALL-01').slice(0, 40),
+    s: String(activeScoreId || ''),
+    p: String(activePresetName || '').slice(0, 60),
+    e: entries.slice(0, 20).map((item) => [item.scoreId, item.inputs || {}])
+  };
+  const jsonStr = JSON.stringify(compact);
+  const bytes = new TextEncoder().encode(jsonStr);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
+/**
+ * Decodes a URL-safe Base64 #handover=<token> payload safely; returns null if malformed.
+ */
+export function decodeHandoverPayload(token) {
+  if (!token || typeof token !== 'string' || token.length > 16000) return null;
+  try {
+    const padded = token.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (token.length % 4)) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (!parsed || typeof parsed !== 'object' || parsed.v !== 1) return null;
+    return {
+      caseId: typeof parsed.c === 'string' && parsed.c.trim() ? parsed.c.trim().slice(0, 40) : 'NEURO-CALL-01',
+      activeScoreId: typeof parsed.s === 'string' ? parsed.s : '',
+      activePresetName: typeof parsed.p === 'string' ? parsed.p.slice(0, 60) : '',
+      entries: Array.isArray(parsed.e) ? parsed.e.slice(0, 20) : []
+    };
+  } catch {
+    return null;
+  }
+}

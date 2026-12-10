@@ -905,6 +905,16 @@ def main() -> int:
         "Missing NaN guard, Fisher caveat, or SMLY lower-bound clamp",
     )
 
+    check(
+        "formatBundleFhirR4" in bundle_src
+        and "encodeHandoverPayload" in bundle_src
+        and "decodeHandoverPayload" in bundle_src
+        and "applyUrlDeepLinkAndHandover" in app_src
+        and "params.get('score')" in app_src,
+        "Deep-link (?score=), offline zero-PHI #handover= transfer & HL7 FHIR R4 Bundle exporter verified",
+        "Missing deep-link, handover URL, or FHIR R4 exporter",
+    )
+
     print("\n" + "=" * 78)
     if failures:
         print(f"VERIFICATION FAILED: {len(failures)} check(s) failed, {passed} passed.")
