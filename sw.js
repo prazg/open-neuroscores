@@ -1,10 +1,12 @@
-const CACHE_NAME = 'open-neuroscores-v1.1.0';
+const CACHE_NAME = 'open-neuroscores-v1.2.0';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/styles.css',
   './assets/icon.svg',
+  './assets/icon-192.png',
+  './assets/apple-touch-icon.png',
   './js/app.js',
   './js/scoresCatalog.js',
   './js/scoreEngines.js',
@@ -48,4 +50,10 @@ self.addEventListener('fetch', (event) => {
         caches.match(event.request, { ignoreSearch: true }).then((cached) => cached || caches.match('./index.html'))
       )
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
